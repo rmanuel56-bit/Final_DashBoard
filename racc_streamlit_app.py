@@ -435,7 +435,7 @@ def main():
         if geo_upload is not None:
             try:
                 import folium
-                from folium.plugins import HeatMap
+                from branca.element import Element
                 from streamlit_folium import st_folium
 
                 def normalize_location(value):
@@ -452,6 +452,8 @@ def main():
                     st.error(f'Missing lookup columns: {sorted(needed - set(geo.columns))}')
                 elif 'location' not in d.columns:
                     st.error('Cleaned dataset has no location column.')
+                elif 'injury_grade' not in d.columns:
+                    st.error('The cleaned dataset has no usable injury-grade field; severity-colored mapping cannot be generated.')
                 else:
                     geo['_key'] = geo['LOCATION CLEAN'].map(normalize_location)
                     for c in ['LATITUDE', 'LONGITUDE']:
@@ -461,30 +463,66 @@ def main():
                     if geo['_key'].duplicated().any():
                         st.warning('Duplicate location names in the lookup; the first valid coordinate is used. Verify these entries.')
                     geo = geo.drop_duplicates('_key')
-                    locs = d[['location']].copy()
+
+                    locs = d[['location', 'injury_grade']].copy()
                     locs['_key'] = locs['location'].map(normalize_location)
                     locs = locs.dropna(subset=['_key'])
-                    counts = locs.groupby('_key').agg(records=('_key', 'size'), location=('location', 'first')).reset_index()
+                    locs['severity_group'] = locs['injury_grade'].astype('string').str.strip().str.lower()
+                    valid_grades = ['fatal', 'major injury', 'minor injury', 'no injury']
+                    locs['severity_group'] = locs['severity_group'].where(locs['severity_group'].isin(valid_grades), 'unknown')
+                    counts = locs.groupby('_key').agg(
+                        records=('_key', 'size'), location=('location', 'first'),
+                        fatal=('severity_group', lambda x: int((x == 'fatal').sum())),
+                        major_injury=('severity_group', lambda x: int((x == 'major injury').sum())),
+                        minor_injury=('severity_group', lambda x: int((x == 'minor injury').sum())),
+                        no_injury=('severity_group', lambda x: int((x == 'no injury').sum())),
+                        unknown=('severity_group', lambda x: int((x == 'unknown').sum()))
+                    ).reset_index()
                     mapped = counts.merge(geo[['_key', 'LATITUDE', 'LONGITUDE']], on='_key', how='inner')
                     st.write(f'Matched {len(mapped)} of {len(counts)} distinct recorded locations.')
                     if mapped.empty:
                         st.info('No locations matched. Check spelling and ensure the lookup uses the same location names as the accident records.')
                     else:
-                        m = folium.Map(location=[mapped['LATITUDE'].mean(), mapped['LONGITUDE'].mean()], zoom_start=12)
-                        HeatMap(mapped[['LATITUDE', 'LONGITUDE', 'records']].values.tolist(), radius=18, blur=15).add_to(m)
+                        # Each location is colored by its highest recorded severity category.
+                        def classify_location(row):
+                            if row['fatal'] > 0:
+                                return 'High — Fatal record', '#b00020'
+                            if row['major_injury'] > 0:
+                                return 'High — Major injury', '#e53935'
+                            if row['minor_injury'] > 0:
+                                return 'Moderate — Minor injury', '#f9a825'
+                            if row['no_injury'] > 0:
+                                return 'Lower — No injury recorded', '#2e7d32'
+                            return 'Unclassified severity', '#757575'
+
+                        risk = mapped.apply(classify_location, axis=1)
+                        mapped['risk_level'] = [x[0] for x in risk]
+                        mapped['map_color'] = [x[1] for x in risk]
+                        m = folium.Map(location=[mapped['LATITUDE'].mean(), mapped['LONGITUDE'].mean()], zoom_start=12, control_scale=True)
                         for _, r in mapped.iterrows():
+                            popup_html = (
+                                f"<b>{r['location']}</b><br>Risk classification: {r['risk_level']}<br>"
+                                f"Total reported records: {r['records']}<br>Fatal: {r['fatal']}<br>"
+                                f"Major injury: {r['major_injury']}<br>Minor injury: {r['minor_injury']}<br>"
+                                f"No injury: {r['no_injury']}<br>Unknown/unusable severity: {r['unknown']}"
+                            )
                             folium.CircleMarker(
-                                [r['LATITUDE'], r['LONGITUDE']],
-                                radius=max(4, min(14, 3 + math.sqrt(r['records']))),
-                                tooltip=str(r['location']),
-                                popup=f"Reported records: {r['records']}",
-                                fill=True,
+                                location=[r['LATITUDE'], r['LONGITUDE']],
+                                radius=max(6, min(18, 5 + math.sqrt(r['records']))),
+                                color=r['map_color'], weight=3, fill=True,
+                                fill_color=r['map_color'], fill_opacity=0.9,
+                                tooltip=f"{r['location']} — {r['risk_level']} ({r['records']} records)",
+                                popup=folium.Popup(popup_html, max_width=300)
                             ).add_to(m)
-                        st_folium(m, width=None, height=520, returned_objects=[])
-                        st.dataframe(mapped[['location', 'records', 'LATITUDE', 'LONGITUDE']], use_container_width=True)
-                        st.download_button('Download hotspot map HTML', m.get_root().render(),
-                                           file_name='Bunawan_RoadAccident_Hotspots.html', mime='text/html')
-                        st.warning('Map intensity reflects reported-record counts at lookup coordinates, not accident risk rates or verified road-segment hotspots.')
+
+                        legend_html = '<div style="position:fixed;bottom:28px;left:28px;z-index:9999;background:white;padding:10px 13px;border:1px solid #777;border-radius:6px;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.25)"><b>Accident severity legend</b><br><span style="color:#b00020;font-size:18px">●</span> High — Fatal record<br><span style="color:#e53935;font-size:18px">●</span> High — Major injury<br><span style="color:#f9a825;font-size:18px">●</span> Moderate — Minor injury<br><span style="color:#2e7d32;font-size:18px">●</span> Lower — No injury recorded<br><span style="color:#757575;font-size:18px">●</span> Unclassified severity<br><small>Marker size represents reported-record count.</small></div>'
+                        m.get_root().html.add_child(Element(legend_html))
+                        st_folium(m, width=None, height=560, returned_objects=[])
+                        show_cols = ['location', 'records', 'fatal', 'major_injury', 'minor_injury', 'no_injury', 'unknown', 'risk_level', 'LATITUDE', 'LONGITUDE']
+                        st.dataframe(mapped[show_cols], use_container_width=True)
+                        st.download_button('Download severity hotspot map HTML', m.get_root().render(),
+                                           file_name='Bunawan_RoadAccident_Severity_Hotspots.html', mime='text/html')
+                        st.warning('A location is colored by its highest recorded severity category: fatal takes priority, followed by major injury, minor injury, and no injury. This is a screening classification based on recorded labels—not a calculated accident probability, exposure-adjusted risk rate, or proof that the lookup point is the exact crash site.')
             except Exception as exc:
                 st.error(f'Could not process the location coordinates: {exc}')
 
