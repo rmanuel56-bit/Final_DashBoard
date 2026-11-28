@@ -483,17 +483,16 @@ def main():
                     if mapped.empty:
                         st.info('No locations matched. Check spelling and ensure the lookup uses the same location names as the accident records.')
                     else:
-                        # Each location is colored by its highest recorded severity category.
+                        # Use solid, high-contrast colors. Fatal or major injury
+                        # makes the location high priority; minor injury is moderate.
                         def classify_location(row):
-                            if row['fatal'] > 0:
-                                return 'High — Fatal record', '#b00020'
-                            if row['major_injury'] > 0:
-                                return 'High — Major injury', '#e53935'
+                            if row['fatal'] > 0 or row['major_injury'] > 0:
+                                return 'High priority — Fatal/major injury recorded', '#FF0000'
                             if row['minor_injury'] > 0:
-                                return 'Moderate — Minor injury', '#f9a825'
+                                return 'Moderate priority — Minor injury recorded', '#FF8C00'
                             if row['no_injury'] > 0:
-                                return 'Lower — No injury recorded', '#2e7d32'
-                            return 'Unclassified severity', '#757575'
+                                return 'Lower priority — No injury recorded', '#00A651'
+                            return 'Unclassified severity', '#808080'
 
                         risk = mapped.apply(classify_location, axis=1)
                         mapped['risk_level'] = [x[0] for x in risk]
@@ -508,21 +507,21 @@ def main():
                             )
                             folium.CircleMarker(
                                 location=[r['LATITUDE'], r['LONGITUDE']],
-                                radius=max(6, min(18, 5 + math.sqrt(r['records']))),
-                                color=r['map_color'], weight=3, fill=True,
-                                fill_color=r['map_color'], fill_opacity=0.9,
+                                radius=9,
+                                color=r['map_color'], weight=2, fill=True,
+                                fill_color=r['map_color'], fill_opacity=1.0,
                                 tooltip=f"{r['location']} — {r['risk_level']} ({r['records']} records)",
                                 popup=folium.Popup(popup_html, max_width=300)
                             ).add_to(m)
 
-                        legend_html = '<div style="position:fixed;bottom:28px;left:28px;z-index:9999;background:white;padding:10px 13px;border:1px solid #777;border-radius:6px;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.25)"><b>Accident severity legend</b><br><span style="color:#b00020;font-size:18px">●</span> High — Fatal record<br><span style="color:#e53935;font-size:18px">●</span> High — Major injury<br><span style="color:#f9a825;font-size:18px">●</span> Moderate — Minor injury<br><span style="color:#2e7d32;font-size:18px">●</span> Lower — No injury recorded<br><span style="color:#757575;font-size:18px">●</span> Unclassified severity<br><small>Marker size represents reported-record count.</small></div>'
+                        legend_html = '<div style="position:fixed;bottom:28px;left:28px;z-index:9999;background:#FFFFFF;padding:11px 14px;border:2px solid #333333;border-radius:5px;font-size:13px;color:#111111;box-shadow:0 1px 5px rgba(0,0,0,.25)"><b>ACCIDENT SEVERITY LEGEND</b><br><span style="color:#FF0000;font-size:19px">●</span> High priority — Fatal or major injury<br><span style="color:#FF8C00;font-size:19px">●</span> Moderate priority — Minor injury<br><span style="color:#00A651;font-size:19px">●</span> Lower priority — No injury recorded<br><span style="color:#808080;font-size:19px">●</span> Unclassified severity</div>'
                         m.get_root().html.add_child(Element(legend_html))
                         st_folium(m, width=None, height=560, returned_objects=[])
                         show_cols = ['location', 'records', 'fatal', 'major_injury', 'minor_injury', 'no_injury', 'unknown', 'risk_level', 'LATITUDE', 'LONGITUDE']
                         st.dataframe(mapped[show_cols], use_container_width=True)
                         st.download_button('Download severity hotspot map HTML', m.get_root().render(),
                                            file_name='Bunawan_RoadAccident_Severity_Hotspots.html', mime='text/html')
-                        st.warning('A location is colored by its highest recorded severity category: fatal takes priority, followed by major injury, minor injury, and no injury. This is a screening classification based on recorded labels—not a calculated accident probability, exposure-adjusted risk rate, or proof that the lookup point is the exact crash site.')
+                        st.warning('Markers use solid colors: red = fatal or major injury recorded; orange = minor injury; green = no injury recorded; gray = unclassified severity. This is a screening classification based on recorded labels—not a calculated accident probability, exposure-adjusted risk rate, or proof that the lookup point is the exact crash site.')
             except Exception as exc:
                 st.error(f'Could not process the location coordinates: {exc}')
 
