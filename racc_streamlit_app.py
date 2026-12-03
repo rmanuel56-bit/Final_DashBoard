@@ -41,6 +41,14 @@ def show_classification(result):
     st.write('Selected using development data:', result['selected_name'])
     show_table('Classification performance (including Decision Tree)', result['metrics'], 'classification_metrics')
     show_table('Decision Tree precision, recall and F1 by class', result['decision_tree_report'], 'decision_tree_report')
+
+    # Display the trained Decision Tree as a visual graph.
+    st.subheader('Decision Tree Graph')
+    if result.get('tree_dot'):
+        st.graphviz_chart(result['tree_dot'], use_container_width=True)
+    else:
+        st.warning('Decision Tree graph data was not found. Check that part_3_models.py returns the tree_dot value.')
+
     if result['metrics'].iloc[0].ROC_AUC < .55:
         st.warning('Held-out discrimination is close to chance. Feature rankings are exploratory, not validated risk factors.')
     for title, key in [('Development comparison', 'cv'), ('Train/test dates', 'split'),
