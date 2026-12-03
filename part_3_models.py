@@ -147,7 +147,10 @@ def classification_analysis(clean):
             'decision_tree_report': decision_tree_report, 'rules': tree_rules,
             'confusion': confusion, 'multiclass_report': multi, 'importance': importance,
             'variable_combinations': pd.DataFrame(ablations), 'observed_combinations': combos,
-            'predictions': predictions, 'tree_dot': tree_dot, 'coverage': coverage,
+            'predictions': predictions,
+            # Graphviz DOT source for Streamlit: st.graphviz_chart(result['decision_tree_graph'])
+            # Keep tree_dot as a backward-compatible key for existing app.py code.
+            'decision_tree_graph': tree_dot, 'tree_dot': tree_dot, 'coverage': coverage,
             'split': pd.DataFrame([{'set': 'development', 'start': dev.date.min(), 'end': dev.date.max(), 'n': len(dev)},
                                    {'set': 'holdout', 'start': test.date.min(), 'end': test.date.max(), 'n': len(test)}])}
 
