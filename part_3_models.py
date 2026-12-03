@@ -9,7 +9,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.linear_model import LogisticRegression, PoissonRegressor
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.tree import DecisionTreeClassifier, export_text
+from sklearn.tree import DecisionTreeClassifier, export_graphviz
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, precision_score,
     recall_score, roc_auc_score, average_precision_score, brier_score_loss, log_loss,
@@ -78,7 +78,6 @@ def classification_analysis(clean):
     x, xt = features(dev), features(test); y, yt = dev.severe.astype(int), test.severe.astype(int)
     candidates = {'Prior baseline': DummyClassifier(strategy='prior'),
         'Logistic regression': LogisticRegression(C=.3, class_weight='balanced', max_iter=1500, random_state=42),
-        'Decision tree': DecisionTreeClassifier(max_depth=5, min_samples_leaf=10, class_weight='balanced', random_state=42),
         'Random forest': RandomForestClassifier(n_estimators=80, max_depth=6, min_samples_leaf=5,
                                                 class_weight='balanced_subsample', random_state=42, n_jobs=1)}
     scores = []
@@ -92,14 +91,8 @@ def classification_analysis(clean):
     model = classifier(candidates[name], list(x)).fit(x, y)
     pred = model.predict(xt); probability = model.predict_proba(xt)[:, 1]
     baseline = classifier(candidates['Prior baseline'], list(x)).fit(x, y)
-    decision_tree = classifier(candidates['Decision tree'], list(x)).fit(x, y)
-    tree_pred = decision_tree.predict(xt)
-    tree_probability = decision_tree.predict_proba(xt)[:, 1]
-    metrics = pd.DataFrame([{'model': name + ' (selected)', **binary_metrics(yt, pred, probability)},
-        {'model': 'Decision tree (required algorithm)', **binary_metrics(yt, tree_pred, tree_probability)},
+    metrics = pd.DataFrame([{'model': name, **binary_metrics(yt, pred, probability)},
         {'model': 'Prior baseline (reference)', **binary_metrics(yt, baseline.predict(xt), baseline.predict_proba(xt)[:, 1])}])
-    tree_report_dict = classification_report(yt, tree_pred, labels=[0, 1], target_names=['minor / no injury', 'major / fatal'], output_dict=True, zero_division=0)
-    tree_report = pd.DataFrame({k: v for k, v in tree_report_dict.items() if isinstance(v, dict)}).T.reset_index(names='class')
     report_dict = classification_report(yt, pred, labels=[0, 1],
         target_names=['minor / no injury', 'major / fatal'], output_dict=True, zero_division=0)
     report = pd.DataFrame({k: v for k, v in report_dict.items() if isinstance(v, dict)}).T.reset_index(names='class')
@@ -130,13 +123,16 @@ def classification_analysis(clean):
         mean_out_of_fold_probability=('probability', 'mean')).reset_index()
     combos = combos.loc[combos.records.ge(10)].sort_values('records', ascending=False)
     tree = classifier(DecisionTreeClassifier(max_depth=3, min_samples_leaf=20, random_state=42), list(x)).fit(x, y)
-    rules = export_text(tree.named_steps['model'], feature_names=list(tree.named_steps['prepare'].get_feature_names_out()))
+    tree_features = list(tree.named_steps['prepare'].get_feature_names_out())
+    tree_dot = export_graphviz(tree.named_steps['model'], out_file=None,
+        feature_names=tree_features, class_names=['Minor / no injury', 'Major / fatal'],
+        filled=True, rounded=True, proportion=False, impurity=False, special_characters=True)
     predictions = test[['source_row', 'date', 'proxy', 'injury_grade']].copy()
     predictions['predicted_severe'] = pred; predictions['probability_severe'] = probability
     return {'model': model, 'selected_name': name, 'metrics': metrics, 'cv': cv, 'report': report,
-            'confusion': confusion, 'decision_tree_report': tree_report, 'multiclass_report': multi, 'importance': importance,
+            'confusion': confusion, 'multiclass_report': multi, 'importance': importance,
             'variable_combinations': pd.DataFrame(ablations), 'observed_combinations': combos,
-            'predictions': predictions, 'rules': rules, 'coverage': coverage,
+            'predictions': predictions, 'tree_dot': tree_dot, 'coverage': coverage,
             'split': pd.DataFrame([{'set': 'development', 'start': dev.date.min(), 'end': dev.date.max(), 'n': len(dev)},
                                    {'set': 'holdout', 'start': test.date.min(), 'end': test.date.max(), 'n': len(test)}])}
 
