@@ -124,12 +124,27 @@ def classification_analysis(clean):
     combos = combos.loc[combos.records.ge(10)].sort_values('records', ascending=False)
     tree = classifier(DecisionTreeClassifier(max_depth=3, min_samples_leaf=20, random_state=42), list(x)).fit(x, y)
     tree_features = list(tree.named_steps['prepare'].get_feature_names_out())
-    tree_dot = export_graphviz(tree.named_steps['model'], out_file=None,
+    tree_estimator = tree.named_steps['model']
+    tree_prediction = tree.predict(xt)
+    decision_tree_report_dict = classification_report(
+        yt, tree_prediction, labels=[0, 1],
+        target_names=['minor / no injury', 'major / fatal'],
+        output_dict=True, zero_division=0
+    )
+    decision_tree_report = pd.DataFrame({
+        key: value for key, value in decision_tree_report_dict.items()
+        if isinstance(value, dict)
+    }).T.reset_index(names='class')
+
+    tree_dot = export_graphviz(tree_estimator, out_file=None,
         feature_names=tree_features, class_names=['Minor / no injury', 'Major / fatal'],
         filled=True, rounded=True, proportion=False, impurity=False, special_characters=True)
+    from sklearn.tree import export_text
+    tree_rules = export_text(tree_estimator, feature_names=tree_features)
     predictions = test[['source_row', 'date', 'proxy', 'injury_grade']].copy()
     predictions['predicted_severe'] = pred; predictions['probability_severe'] = probability
     return {'model': model, 'selected_name': name, 'metrics': metrics, 'cv': cv, 'report': report,
+            'decision_tree_report': decision_tree_report, 'rules': tree_rules,
             'confusion': confusion, 'multiclass_report': multi, 'importance': importance,
             'variable_combinations': pd.DataFrame(ablations), 'observed_combinations': combos,
             'predictions': predictions, 'tree_dot': tree_dot, 'coverage': coverage,
