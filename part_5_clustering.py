@@ -11,7 +11,7 @@ from part_2_data import features
 
 AREAS = ['bunawan brook','consuelo','imelda','libertad','mambalili','nueva era','poblacion','san andres','san marcos','san teodoro']
 
-def clustering_analysis(clean, max_k=8):
+def clustering_analysis(clean, k_choice=None, max_k=8):
     """K-Means on incident proxies; severity/cause excluded to avoid target leakage."""
     d = clean.loc[clean.date.notna()].copy()
     if d.empty: raise ValueError('No valid dated records for clustering.')
@@ -37,7 +37,8 @@ def clustering_analysis(clean, max_k=8):
         fits[k]=labels
     if not scores: raise ValueError('Could not produce valid clustering candidates.')
     scores=pd.DataFrame(scores).sort_values('silhouette_score',ascending=False)
-    k=int(scores.iloc[0].k)
+    k=int(scores.iloc[0].k)  # best Silhouette Score
+    if k_choice is not None and int(k_choice) in fits: k=int(k_choice)  # number of clusters chosen by the user
     assignments=d[['source_row','date','proxy','area','weather','road_condition','vehicle','cause','injury_grade']].copy()
     assignments['cluster']=fits[k]
     profile=assignments.groupby('cluster').agg(records=('proxy','size'),
